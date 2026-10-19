@@ -47,13 +47,13 @@ variables:
 lint:
   extends: .quality
   script:
-    - ruff check src tests
-    - ruff format --check src tests
+    - ruff check src tests jenkins
+    - ruff format --check src tests jenkins
 
 typecheck:
   extends: .quality
   script:
-    - mypy src
+    - mypy src jenkins/provision_jobs.py
 
 test:
   extends: .quality

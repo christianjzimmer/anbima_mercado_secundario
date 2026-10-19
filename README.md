@@ -85,7 +85,7 @@ window (Kestra then mails the failure); 2 for bad settings.
 - **Image** (`Dockerfile`, `jenkins/`): Jenkins 01 → 03 → 05 builds the image from the
   published wheel, installing offline, and pushes
   `nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-vX.Y.Z`.
-  Setup steps are in [jenkins/README.md](jenkins/README.md).
+  `jenkins/provision_jobs.py` creates the jobs; setup steps are in [jenkins/README.md](jenkins/README.md).
 - **Schedule** (`deploy/kestra/scraper-debentures.yml`): Kestra runs the image at 08:00
   Sao Paulo time, Monday to Friday, with the archive folder mounted from
   `/opt/robobanker/scraper-debentures`. It needs the `PMS_SYSTEM_KEY` secret (or the API-key
@@ -105,7 +105,7 @@ window (Kestra then mails the failure); 2 for bad settings.
 
 ```bash
 pip install -e '.[dev]'
-ruff check src tests && ruff format --check src tests && mypy src && pytest
+ruff check src tests jenkins && ruff format --check src tests jenkins && mypy src jenkins/provision_jobs.py && pytest
 ```
 
 The tests use byte copies of real ANBIMA and SND files (`tests/fixtures`) and a fake PMS that

@@ -15,17 +15,28 @@ Kestra runs the image (flow `deploy/kestra/scraper-debentures.yml`). `:snapshot-
 pushed too, but the Nexus repository `internal` disallows redeploy, so only its first push
 succeeds; reference `:snapshot-<tag>`.
 
-Jenkins does not read these files from Git. Upload them with marketdata's provisioning script
-(it creates the missing `scraper-debentures` folder and updates existing jobs):
+Jenkins does not read these files from Git. `provision_jobs.py` (standard library only) uploads
+them: it creates the `ROBOBANKER/MARKETDATA/scraper-debentures` folder if missing, creates or
+updates the three jobs (05, 03, then 01, so every trigger target exists), and warns when a
+plugin or credential the jobs use is missing. Run it again after changing a `*.config.xml`.
 
 ```bash
-python ../robobanker-marketdata/robobanker-marketdata/jenkins/provision_jobs.py --out build/jenkins-jobs --jobs-dir jenkins
-JENKINS_USER=<user> JENKINS_TOKEN=<token> python ../robobanker-marketdata/robobanker-marketdata/jenkins/provision_jobs.py --url https://jenkins.robobanker.com.br --jobs-dir jenkins
+export JENKINS_URL=https://jenkins.robobanker.com.br
+export JENKINS_USER=<user> JENKINS_TOKEN=<API token>   # the pair in the GitLab CI variables
+
+python jenkins/provision_jobs.py --dry-run   # what would change, plus the checks
+python jenkins/provision_jobs.py             # create / update
+python jenkins/provision_jobs.py --out build/jenkins-jobs   # offline copy of the configs
 ```
+
+The API token comes from Jenkins: user menu > Security > API Token. The same user:token must
+pass the nginx Basic auth in front of Jenkins; the script checks it before uploading anything.
+Exit status is 1 on any error. marketdata's `jenkins/provision_jobs.py --jobs-dir` uploads these
+files the same way.
 
 Before the first tag:
 
-1. Provision the jobs as above.
+1. Provision the jobs as above; fix any WARNING it prints.
 2. Enable the "SSH GitLab" deploy key (`94d06a56-...`, used by 01) on this repo:
    Settings > Repository > Deploy keys > "Privately accessible deploy keys".
 3. Credential `gitlab-marketdata-package-registry` (robobanker group deploy token) on the
