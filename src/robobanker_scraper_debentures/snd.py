@@ -1,0 +1,93 @@
+"""SND (debentures.com.br) issuance characteristics: the ISIN of each debenture code.
+
+The "caracteristicas" export is served as ``application/vnd.ms-excel`` but is plain
+tab-separated latin-1 text. With ``Ativo=`` empty it lists every debenture ever
+registered (about 10,000 rows, 6 MB), so one request covers a whole run.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime
+from dataclasses import dataclass
+
+from . import http
+
+URL = "https://www.debentures.com.br/exploreosnd/consultaadados/emissoesdedebentures/caracteristicas_e.asp?Ativo={code}"
+ENCODING = "latin-1"
+HEADER_START = "Codigo do Ativo"
+
+
+@dataclass(frozen=True)
+class Debenture:
+    code: str
+    issuer: str
+    isin: str
+    status: str
+    cnpj: str | None
+    issue_date: datetime.date | None
+    maturity_date: datetime.date | None
+    nominal_value: float | None
+    index: str | None
+    incentivized: bool  # Lei 12.431
+
+
+def download(code: str = "") -> str:
+    data = http.get_bytes(URL.format(code=code), timeout=180)
+    if data is None:
+        raise http.HttpError("GET", URL.format(code=code), 404, "SND export not found")
+    return data.decode(ENCODING)
+
+
+def _date(value: str) -> datetime.date | None:
+    try:
+        return datetime.datetime.strptime(value, "%d/%m/%Y").date()
+    except ValueError:
+        return None
+
+
+def _number(value: str) -> float | None:
+    try:
+        return float(value.replace(".", "").replace(",", "."))
+    except ValueError:
+        return None
+
+
+def parse(text: str) -> dict[str, Debenture]:
+    """Debentures with an ISIN, by code. A registered row wins over an excluded one."""
+    lines = text.splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line.startswith(HEADER_START))
+    except StopIteration:
+        raise ValueError("SND export: header row not found") from None
+    reader = csv.reader(lines[start:], delimiter="\t", quoting=csv.QUOTE_NONE)
+    header = [cell.strip() for cell in next(reader)]
+    missing = {"Codigo do Ativo", "Empresa", "ISIN", "Situacao", "Data de Vencimento"} - set(header)
+    if missing:
+        raise ValueError(f"SND export: columns missing: {sorted(missing)}")
+
+    result: dict[str, Debenture] = {}
+    for cells in reader:
+        if len(cells) < len(header) // 2:
+            continue
+        row = {name: value.strip() for name, value in zip(header, cells, strict=False)}
+        code, isin = row["Codigo do Ativo"].upper(), row["ISIN"].upper()
+        if not code or len(isin) != 12:
+            continue
+        debenture = Debenture(
+            code=code,
+            issuer=row["Empresa"],
+            isin=isin,
+            status=row["Situacao"],
+            cnpj=row.get("CNPJ") or None,
+            issue_date=_date(row.get("Data de Emissao", "")),
+            maturity_date=_date(row["Data de Vencimento"]),
+            nominal_value=_number(row.get("Valor Nominal na Emissao", "")),
+            index=row.get("indice") or None,
+            incentivized=row.get("Deb. Incent. (Lei 12.431)") == "S",
+        )
+        if code not in result or debenture.status == "Registrado":
+            result[code] = debenture
+    if not result:
+        raise ValueError("SND export has no debentures with an ISIN")
+    return result

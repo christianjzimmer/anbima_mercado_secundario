@@ -1,0 +1,5 @@
+# Allowlist: only what the Dockerfile copies reaches the build context.
+# Everything else stays out, in particular .env (credentials), venvs, archives and reports.
+# wheelhouse/ is created by Jenkins job 03 (pip wheel) right before `docker build`.
+*
+!wheelhouse/

@@ -1,0 +1,121 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<!-- Job: ROBOBANKER/MARKETDATA/scraper-debentures/03-robobanker-scraper-debentures-build-image
+     Step 03 (copy of marketdata's 03-robobanker-marketdata-build-image): builds
+     nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-<tag> from the
+     workspace 01 checked out and triggers 05, which pushes it to Nexus.
+     The image holds the exact wheel the GitLab tag pipeline published (version = tag without
+     the leading v), not a rebuild of the source; that pipeline refuses a tag that does not
+     match the pyproject version.
+     pip runs in a throwaway container of the Dockerfile's own base image (ARG PYTHON_IMAGE),
+     so the wheels always match the image's Python and the node needs no Python of its own.
+     The registry login enters that container as environment variables only; the image then
+     installs offline (see Dockerfile).
+     Credential (folder MARKETDATA): gitlab-marketdata-package-registry. Needs docker on the node.
+     Uploaded as-is by robobanker-marketdata's provision_jobs.py. -->
+<project>
+  <actions/>
+  <description>Step 03: Docker image nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-&lt;tag&gt; from the published wheel, kept on this node for the Nexus step.</description>
+  <keepDependencies>false</keepDependencies>
+  <properties>
+    <jenkins.model.BuildDiscarderProperty>
+      <strategy class="hudson.tasks.LogRotator">
+        <daysToKeep>-1</daysToKeep>
+        <numToKeep>10</numToKeep>
+        <artifactDaysToKeep>-1</artifactDaysToKeep>
+        <artifactNumToKeep>-1</artifactNumToKeep>
+        <removeLastBuild>false</removeLastBuild>
+      </strategy>
+    </jenkins.model.BuildDiscarderProperty>
+    <hudson.model.ParametersDefinitionProperty>
+      <parameterDefinitions>
+        <hudson.model.StringParameterDefinition>
+          <name>PROJECT_NAME</name>
+          <defaultValue>robobanker-scraper-debentures</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>TAG_NAME</name>
+          <description>Release tag 01 checked out, e.g. v0.1.2 (the published package version is the tag without v)</description>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+      </parameterDefinitions>
+    </hudson.model.ParametersDefinitionProperty>
+  </properties>
+  <scm class="hudson.scm.NullSCM"/>
+  <canRoam>true</canRoam>
+  <disabled>false</disabled>
+  <blockBuildWhenDownstreamBuilding>false</blockBuildWhenDownstreamBuilding>
+  <blockBuildWhenUpstreamBuilding>false</blockBuildWhenUpstreamBuilding>
+  <triggers/>
+  <concurrentBuild>false</concurrentBuild>
+  <customWorkspace>workspace/robobanker-scraper-debentures</customWorkspace>
+  <builders>
+    <hudson.tasks.Shell>
+      <command>#!/bin/bash
+# No `set -x`: the command lines would carry the registry login.
+set -euo pipefail
+cd &quot;${WORKSPACE}&quot;
+
+VERSION=&quot;${TAG_NAME#v}&quot;
+[ -n &quot;${VERSION}&quot; ] || { echo &quot;TAG_NAME is required&quot;; exit 1; }
+PY_IMAGE=&quot;$(sed -n &apos;s/^ARG PYTHON_IMAGE=//p&apos; Dockerfile | head -1)&quot;
+[ -n &quot;${PY_IMAGE}&quot; ] || { echo &quot;Dockerfile has no ARG PYTHON_IMAGE&quot;; exit 1; }
+IMAGE=&quot;nexus.robobanker.com.br/internal/${PROJECT_NAME}:snapshot-${TAG_NAME}&quot;
+echo &quot;Building ${IMAGE} on ${PY_IMAGE} from ${PROJECT_NAME}==${VERSION}&quot;
+
+# 1. The published scraper wheel (it has no dependencies), for the image&apos;s own Python: pip
+#    runs in a throwaway container of the Dockerfile&apos;s base image. The registry login enters
+#    it as environment variables, never a command line or the image build. The robobanker group
+#    index hosts the packages of every project under it, this one included.
+rm -rf wheelhouse
+docker pull --quiet &quot;${PY_IMAGE}&quot; &gt; /dev/null
+docker run --rm --user &quot;$(id -u):$(id -g)&quot; -e HOME=/tmp \
+  -e PMS_REG_USER -e PMS_REG_TOKEN -e PKG=&quot;${PROJECT_NAME}==${VERSION}&quot; \
+  -v &quot;${WORKSPACE}:/work&quot; -w /work &quot;${PY_IMAGE}&quot; \
+  sh -c &apos;pip wheel --quiet --no-cache-dir --disable-pip-version-check --wheel-dir wheelhouse \
+    --index-url &quot;https://${PMS_REG_USER}:${PMS_REG_TOKEN}@gitlab.com/api/v4/groups/3018542/-/packages/pypi/simple&quot; \
+    &quot;${PKG}&quot;&apos;
+ls wheelhouse | sed &apos;s/^/  wheel: /&apos;
+
+# 2. Image: installs offline from wheelhouse/ (see Dockerfile).
+docker build --build-arg VERSION=&quot;${TAG_NAME}&quot; -t &quot;${IMAGE}&quot; .
+
+# 3. Smoke: the image runs the CLI of the tagged version (Kestra passes the real command).
+docker run --rm &quot;${IMAGE}&quot; scraper-debentures --help &gt; /dev/null
+docker run --rm &quot;${IMAGE}&quot; scraper-debentures --version | grep -qx &quot;scraper-debentures ${VERSION}&quot; \
+  || { echo &quot;image does not report version ${VERSION}&quot;; exit 1; }
+
+rm -rf wheelhouse
+echo &quot;Built ${IMAGE}; it stays in this node&apos;s Docker for the Nexus step.&quot;
+</command>
+      <configuredLocalRules/>
+    </hudson.tasks.Shell>
+  </builders>
+  <publishers>
+    <hudson.plugins.parameterizedtrigger.BuildTrigger plugin="parameterized-trigger">
+      <configs>
+        <hudson.plugins.parameterizedtrigger.BuildTriggerConfig>
+          <configs>
+            <hudson.plugins.parameterizedtrigger.NodeParameters/>
+            <hudson.plugins.parameterizedtrigger.CurrentBuildParameters/>
+          </configs>
+          <projects>05-robobanker-scraper-debentures-snapshot</projects>
+          <condition>SUCCESS</condition>
+          <triggerWithNoParameters>false</triggerWithNoParameters>
+          <triggerFromChildProjects>false</triggerFromChildProjects>
+        </hudson.plugins.parameterizedtrigger.BuildTriggerConfig>
+      </configs>
+    </hudson.plugins.parameterizedtrigger.BuildTrigger>
+  </publishers>
+  <buildWrappers>
+    <org.jenkinsci.plugins.credentialsbinding.impl.SecretBuildWrapper plugin="credentials-binding">
+      <bindings>
+        <org.jenkinsci.plugins.credentialsbinding.impl.UsernamePasswordMultiBinding>
+          <credentialsId>gitlab-marketdata-package-registry</credentialsId>
+          <usernameVariable>PMS_REG_USER</usernameVariable>
+          <passwordVariable>PMS_REG_TOKEN</passwordVariable>
+        </org.jenkinsci.plugins.credentialsbinding.impl.UsernamePasswordMultiBinding>
+      </bindings>
+    </org.jenkinsci.plugins.credentialsbinding.impl.SecretBuildWrapper>
+  </buildWrappers>
+</project>

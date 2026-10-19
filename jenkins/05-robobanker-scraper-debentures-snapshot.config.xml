@@ -1,0 +1,63 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<!-- Job: ROBOBANKER/MARKETDATA/scraper-debentures/05-robobanker-scraper-debentures-snapshot
+     Step 05 (copy of marketdata's 05-robobanker-marketdata-snapshot): pushes 03's image
+     :snapshot-<tag> to Nexus (the node's docker is logged in to nexus.robobanker.com.br), where
+     Kestra pulls it. End of the chain: Kestra runs the image, there is no Docker 07.
+     The Nexus repository "internal" disallows redeploy, so a moving :snapshot-latest can be
+     pushed only once. As for the analyzer, that push is best effort: :snapshot-<tag> is the
+     image to reference, and it must succeed.
+     Uploaded as-is by robobanker-marketdata's provision_jobs.py. -->
+<project>
+  <actions/>
+  <description>Step 05: push robobanker-scraper-debentures:snapshot-&lt;tag&gt; (built by 03) to Nexus.</description>
+  <keepDependencies>false</keepDependencies>
+  <properties>
+    <jenkins.model.BuildDiscarderProperty>
+      <strategy class="hudson.tasks.LogRotator">
+        <daysToKeep>-1</daysToKeep>
+        <numToKeep>10</numToKeep>
+        <artifactDaysToKeep>-1</artifactDaysToKeep>
+        <artifactNumToKeep>-1</artifactNumToKeep>
+        <removeLastBuild>false</removeLastBuild>
+      </strategy>
+    </jenkins.model.BuildDiscarderProperty>
+    <hudson.model.ParametersDefinitionProperty>
+      <parameterDefinitions>
+        <hudson.model.StringParameterDefinition>
+          <name>PROJECT_NAME</name>
+          <defaultValue>robobanker-scraper-debentures</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>TAG_NAME</name>
+          <description>Release tag 03 built, e.g. v0.1.2</description>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+      </parameterDefinitions>
+    </hudson.model.ParametersDefinitionProperty>
+  </properties>
+  <scm class="hudson.scm.NullSCM"/>
+  <canRoam>true</canRoam>
+  <disabled>false</disabled>
+  <blockBuildWhenDownstreamBuilding>false</blockBuildWhenDownstreamBuilding>
+  <blockBuildWhenUpstreamBuilding>false</blockBuildWhenUpstreamBuilding>
+  <triggers/>
+  <concurrentBuild>false</concurrentBuild>
+  <customWorkspace>workspace/robobanker-scraper-debentures</customWorkspace>
+  <builders>
+    <hudson.tasks.Shell>
+      <command>set -eu
+IMAGE=&quot;nexus.robobanker.com.br/internal/${PROJECT_NAME}&quot;
+
+docker push ${IMAGE}:snapshot-${TAG_NAME}
+
+docker tag ${IMAGE}:snapshot-${TAG_NAME} ${IMAGE}:snapshot-latest
+docker push ${IMAGE}:snapshot-latest \
+  || echo &quot;WARN: :snapshot-latest not pushed (Nexus internal disallows redeploy); use :snapshot-${TAG_NAME}&quot;
+</command>
+      <configuredLocalRules/>
+    </hudson.tasks.Shell>
+  </builders>
+  <publishers/>
+  <buildWrappers/>
+</project>

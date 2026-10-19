@@ -1,0 +1,85 @@
+# Not deployed yet. Once deployed, keep this file and the Kestra flow in sync (same rule as
+# robobanker-pms docs/orchestration/kestra/system/marketdata-prepare.yml).
+#
+# Kestra secrets: PMS_SYSTEM_KEY (or switch to PMS_CLIENT_UUID + PMS_API_KEY below), SMTP_USER,
+# SMTP_PASSWORD. Kestra envs: environment (production | sandbox | testing),
+# scraper_debentures_image (optional: pins the image tag without editing the flow).
+id: scraper-debentures
+namespace: robobanker
+description: "robobanker-scraper-debentures: ANBIMA debenture rates (PU, yields) into PMS prices and bonds"
+
+inputs:
+  - id: dates
+    type: STRING
+    defaults: ""
+    # it is interpolated into the shell command: dates only
+    validator: "^(\\d{4}-\\d{2}-\\d{2}( \\d{4}-\\d{2}-\\d{2})*)?$"
+    description: "optional backfill: space-separated YYYY-MM-DD dates (ANBIMA keeps about 4 weeks); price history only"
+
+triggers:
+  # ANBIMA publishes the file of day D in the evening of D; the run looks back 7 days, so a
+  # missed or failed day is caught up by the next run.
+  - id: weekdays
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 8 * * 1-5"
+    timezone: America/Sao_Paulo
+
+tasks:
+  - id: scraper_debentures
+    type: io.kestra.plugin.scripts.shell.Commands
+    # image built by Jenkins 03-robobanker-scraper-debentures-build-image from the repo tag
+    containerImage: "{{ envs.scraper_debentures_image ?? 'nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-v0.1.0' }}"
+
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      pullPolicy: IF_NOT_PRESENT
+      # the SQLite archive keeps every ANBIMA column across runs
+      volumes:
+        - /opt/robobanker/scraper-debentures:/opt/robobanker/scraper-debentures
+
+    env:
+      RB_PMS_URL: "{{ envs.environment == 'production' ? 'https://www.robobanker.com.br/pms' : (envs.environment == 'testing' ? 'https://testing.robobanker.com.br/pms' : 'https://sandbox.robobanker.com.br/pms') }}"
+      RB_PMS_SYSTEM_KEY: "{{ secret('PMS_SYSTEM_KEY') }}"
+      # RB_PMS_CLIENT_UUID: "{{ secret('PMS_CLIENT_UUID') }}"
+      # RB_PMS_API_KEY: "{{ secret('PMS_API_KEY') }}"
+      RB_DEBENTURES_ARCHIVE: /opt/robobanker/scraper-debentures/debentures.sqlite
+
+    taskCache:
+      enabled: false
+
+    outputFiles:
+      - report.json
+
+    commands:
+      - scraper-debentures --json-out report.json {{ inputs.dates }}
+
+outputs:
+  - id: report
+    type: FILE
+    value: "{{ outputs.scraper_debentures.outputFiles['report.json'] }}"
+
+errors:
+  - id: notify
+    type: io.kestra.plugin.email.MailSend
+    from: "{{ secret('SMTP_USER') }}"
+    to: azkaban@robobanker.com.br
+    username: "{{ secret('SMTP_USER') }}"
+    password: "{{ secret('SMTP_PASSWORD') }}"
+    host: smtp.zoho.com
+    port: 587
+    transportStrategy: SMTP_TLS
+    subject: "[KESTRA {{ envs.environment }}] Workflow Failed - {{ flow.id }}"
+    htmlTextContent: |
+      <html>
+        <body>
+          <h2 style="color: #2b2b2b;">Workflow Failed</h2>
+          <p>The flow <strong>{{ flow.id }}</strong> failed.</p>
+          <p><strong>Namespace:</strong> {{ flow.namespace }}</p>
+          <p><strong>Execution ID:</strong> {{ execution.id }}</p>
+          <br>
+          <a href="{{ kestra.url }}/ui/executions/{{ flow.namespace }}/{{ flow.id }}/{{ execution.id }}"
+             style="background-color: #6A1B9A; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">
+             View Execution Details
+          </a>
+        </body>
+      </html>

@@ -1,3 +1,0 @@
-# The scraper only uses the Python standard library (urllib, sqlite3).
-# This file stays so morph.io detects the scraper as Python; list any
-# additional libraries here: https://morph.io/documentation/python

@@ -1,0 +1,200 @@
+# GitLab CI/CD - robobanker-scraper-debentures
+#
+# Same flow as robobanker-marketdata and robobanker-marketdata-analyzer:
+#   quality  -> lint (ruff), type-check (mypy), tests + coverage        every branch and MR
+#   build    -> sdist + wheel; dev version <base>.dev<CI_PIPELINE_IID>   default branch and tags
+#   publish  -> GitLab PyPI package registry of this project (twine)    default branch and tags
+#   jenkins  -> tags only: Jenkins 01 -> 03 (Docker image from the published wheel)
+#               -> 05 (push to nexus.robobanker.com.br), where Kestra pulls it
+#
+# Release: bump `version` in pyproject.toml and __init__.py, merge, then tag v<that version>.
+#
+# CI/CD variables (Settings > CI/CD > Variables, protected, on the group or this project):
+#   JENKINS_URL                https://jenkins.robobanker.com.br
+#   JENKINS_USER + JENKINS_TOKEN, or JENKINS_REMOTE_TOKEN
+#   JENKINS_SCRAPER_DEBENTURES_BUILD_JOB  optional, default below
+# The scraper has no runtime dependencies, so no private package index is needed here.
+
+stages:
+  - quality
+  - build
+  - publish
+  - jenkins
+
+default:
+  image: python:3.12-slim
+  cache:
+    key:
+      files:
+        - pyproject.toml
+    paths:
+      - .pip-cache/
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip-cache"
+  JENKINS_SCRAPER_DEBENTURES_BUILD_JOB: "ROBOBANKER/job/MARKETDATA/job/scraper-debentures/job/01-robobanker-scraper-debentures-build"
+
+.quality:
+  stage: quality
+  needs: []
+  before_script:
+    - pip install --cache-dir "$PIP_CACHE_DIR" -e ".[dev]"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+
+lint:
+  extends: .quality
+  script:
+    - ruff check src tests
+    - ruff format --check src tests
+
+typecheck:
+  extends: .quality
+  script:
+    - mypy src
+
+test:
+  extends: .quality
+  script:
+    - pytest --cov=src --cov-report=xml:coverage/coverage.xml --cov-report=term-missing
+  coverage: '/^TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage/coverage.xml
+
+.release_rules:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+
+build:
+  stage: build
+  extends: .release_rules
+  needs: ["lint", "typecheck", "test"]
+  script:
+    - pip install --cache-dir "$PIP_CACHE_DIR" build
+    - |
+      set -e
+      BASE_VERSION=$(python -c "import tomllib,pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'])")
+      PACKAGE_NAME=$(python -c "import tomllib,pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['name'])")
+      if [ -z "${CI_COMMIT_TAG:-}" ]; then
+        PUBLISH_VERSION="${BASE_VERSION}.dev${CI_PIPELINE_IID}"
+        DEPLOY_CHANNEL="sandbox"
+        echo "Dev build: version ${PUBLISH_VERSION}"
+        sed -i "s/^version = \"${BASE_VERSION}\"/version = \"${PUBLISH_VERSION}\"/" pyproject.toml
+      else
+        # Jenkins 03 installs <name>==<tag without v>: a tag that does not match would
+        # otherwise end as an opaque registry error or an image of the wrong version.
+        if [ "${CI_COMMIT_TAG#v}" != "${BASE_VERSION}" ]; then
+          echo "ERROR: tag ${CI_COMMIT_TAG} does not match pyproject.toml version ${BASE_VERSION}."
+          echo "Bump the version in pyproject.toml (and __init__.py), merge, then tag v<that version>."
+          exit 1
+        fi
+        PUBLISH_VERSION="${BASE_VERSION}"
+        DEPLOY_CHANNEL="production"
+      fi
+      rm -rf dist/
+      python -m build
+      {
+        echo "PACKAGE_NAME=${PACKAGE_NAME}"
+        echo "PACKAGE_VERSION=${PUBLISH_VERSION}"
+        echo "DEPLOY_CHANNEL=${DEPLOY_CHANNEL}"
+      } > build.env
+      cat build.env
+  artifacts:
+    paths:
+      - dist/
+      - build.env
+    reports:
+      dotenv: build.env
+    expire_in: 2 weeks
+
+publish:
+  stage: publish
+  extends: .release_rules
+  needs:
+    - job: build
+      artifacts: true
+  script:
+    - pip install --cache-dir "$PIP_CACHE_DIR" twine
+    - |
+      TWINE_USERNAME="gitlab-ci-token" \
+      TWINE_PASSWORD="${CI_JOB_TOKEN}" \
+      python -m twine upload \
+        --repository-url "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi" \
+        dist/*
+
+# Tags: 01-robobanker-scraper-debentures-build checks the tag out on the Jenkins server and
+# chains to 03 (image from the wheel `publish` just uploaded) and 05 (push to Nexus).
+trigger-jenkins-build:
+  stage: jenkins
+  image: curlimages/curl:8.5.0
+  needs:
+    - job: publish
+    - job: build
+      artifacts: true
+  rules:
+    - if: '$CI_COMMIT_TAG'
+  script:
+    - |
+      # POSIX sh (BusyBox ash). Auth: JENKINS_USER + JENKINS_TOKEN, or JENKINS_REMOTE_TOKEN.
+      # CSRF: the crumb is session-bound, so the crumb request and the POST share a cookie jar.
+      set -eu
+      [ -n "${JENKINS_URL:-}" ] || { echo "ERROR: JENKINS_URL must be set"; exit 1; }
+      JENKINS_URL="${JENKINS_URL%/}"
+      JOB="${JENKINS_SCRAPER_DEBENTURES_BUILD_JOB}"
+      BUILD_URL="${JENKINS_URL}/job/${JOB}/buildWithParameters"
+      COOKIE_JAR=/tmp/jenkins_cookies.txt
+      CFG=/tmp/jenkins_trigger.cfg
+      rm -f "${COOKIE_JAR}"
+      echo "Triggering ${JOB}: TAG_NAME=${CI_COMMIT_TAG} PROJECT_NAME=${PACKAGE_NAME}"
+
+      _enc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+      AUTH=""
+      if [ -n "${JENKINS_USER:-}" ] && [ -n "${JENKINS_TOKEN:-}" ]; then
+        AUTH="$(_enc "${JENKINS_USER}"):$(_enc "${JENKINS_TOKEN}")"
+        CODE="$(curl -sS -c "${COOKIE_JAR}" -b "${COOKIE_JAR}" -o /dev/null -w "%{http_code}" \
+          -u "${JENKINS_USER}:${JENKINS_TOKEN}" "${JENKINS_URL}/whoAmI/api/json" || true)"
+        [ "${CODE}" = "200" ] || { echo "ERROR: Jenkins rejected JENKINS_USER/JENKINS_TOKEN (HTTP ${CODE})"; exit 1; }
+        CRUMB_JSON="$(curl -sS -c "${COOKIE_JAR}" -b "${COOKIE_JAR}" \
+          -u "${JENKINS_USER}:${JENKINS_TOKEN}" "${JENKINS_URL}/crumbIssuer/api/json" || true)"
+      elif [ -n "${JENKINS_REMOTE_TOKEN:-}" ]; then
+        CRUMB_JSON="$(curl -sS -c "${COOKIE_JAR}" -b "${COOKIE_JAR}" "${JENKINS_URL}/crumbIssuer/api/json" || true)"
+      else
+        echo "ERROR: set either JENKINS_USER+JENKINS_TOKEN or JENKINS_REMOTE_TOKEN"
+        exit 1
+      fi
+      CRUMB_FIELD="$(echo "${CRUMB_JSON}" | sed -n 's/.*"crumbRequestField"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+      CRUMB_VALUE="$(echo "${CRUMB_JSON}" | sed -n 's/.*"crumb"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+
+      # curl --config keeps the token off the command line (and out of `ps`).
+      {
+        echo "url = \"${BUILD_URL}\""
+        echo 'request = "POST"'
+        echo 'silent = true'
+        echo 'show-error = true'
+        echo 'output = "/tmp/jenkins_trigger_body.txt"'
+        echo 'write-out = "%{http_code}"'
+        echo "cookie = \"${COOKIE_JAR}\""
+        echo "cookie-jar = \"${COOKIE_JAR}\""
+        [ -z "${AUTH}" ] || echo "user = \"${AUTH}\""
+        if [ -n "${CRUMB_FIELD}" ] && [ -n "${CRUMB_VALUE}" ]; then
+          echo "header = \"$(_enc "${CRUMB_FIELD}"): $(_enc "${CRUMB_VALUE}")\""
+        fi
+        [ -z "${JENKINS_REMOTE_TOKEN:-}" ] || echo "data-urlencode = \"token=$(_enc "${JENKINS_REMOTE_TOKEN}")\""
+        echo "data-urlencode = \"TAG_NAME=$(_enc "${CI_COMMIT_TAG}")\""
+        echo "data-urlencode = \"PROJECT_NAME=$(_enc "${PACKAGE_NAME}")\""
+      } > "${CFG}"
+      HTTP_CODE="$(curl --config "${CFG}" || true)"
+      rm -f "${CFG}" "${COOKIE_JAR}"
+      echo "buildWithParameters HTTP ${HTTP_CODE}"
+      case "${HTTP_CODE}" in
+        200|201|302) echo "Jenkins trigger accepted" ;;
+        *) head -c 800 /tmp/jenkins_trigger_body.txt 2>/dev/null || true; echo; exit 1 ;;
+      esac

@@ -1,0 +1,2 @@
+# Fixtures are byte copies of the published files (latin-1, CRLF).
+tests/fixtures/** -text

@@ -1,0 +1,98 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<!-- Job: ROBOBANKER/MARKETDATA/scraper-debentures/01-robobanker-scraper-debentures-build
+     Step 01 of the scraper Docker Build Pipeline (copy of marketdata's 01-robobanker-marketdata-build):
+     a Freestyle job that checks out refs/tags/${TAG_NAME} of this repo into the shared workspace
+     and hands PROJECT_NAME + TAG_NAME to 03-build-image. GitLab's tag pipeline calls
+     buildWithParameters (TAG_NAME) after the scraper wheel is published.
+     Uploaded as-is by robobanker-marketdata's provision_jobs.py (jobs-dir option, see jenkins/README.md).
+     Needs plugins: git, git-parameter, parameterized-trigger. -->
+<project>
+  <actions/>
+  <description>Step 01: checkout tag into workspace/robobanker-scraper-debentures, then trigger 03-robobanker-scraper-debentures-build-image.</description>
+  <keepDependencies>false</keepDependencies>
+  <properties>
+    <jenkins.model.BuildDiscarderProperty>
+      <strategy class="hudson.tasks.LogRotator">
+        <daysToKeep>-1</daysToKeep>
+        <numToKeep>10</numToKeep>
+        <artifactDaysToKeep>-1</artifactDaysToKeep>
+        <artifactNumToKeep>-1</artifactNumToKeep>
+      </strategy>
+    </jenkins.model.BuildDiscarderProperty>
+    <hudson.model.ParametersDefinitionProperty>
+      <parameterDefinitions>
+        <net.uaznia.lukanus.hudson.plugins.gitparameter.GitParameterDefinition plugin="git-parameter">
+          <name>TAG_NAME</name>
+          <uuid>4a380532-30a2-4426-9699-723f1bf235e0</uuid>
+          <type>PT_TAG</type>
+          <branch></branch>
+          <tagFilter>*</tagFilter>
+          <branchFilter>.*</branchFilter>
+          <sortMode>DESCENDING_SMART</sortMode>
+          <defaultValue></defaultValue>
+          <selectedValue>TOP</selectedValue>
+          <quickFilterEnabled>false</quickFilterEnabled>
+          <listSize>5</listSize>
+          <requiredParameter>false</requiredParameter>
+        </net.uaznia.lukanus.hudson.plugins.gitparameter.GitParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>PROJECT_NAME</name>
+          <description>RoboBanker ANBIMA debentures scraper</description>
+          <defaultValue>robobanker-scraper-debentures</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+      </parameterDefinitions>
+    </hudson.model.ParametersDefinitionProperty>
+  </properties>
+  <scm class="hudson.plugins.git.GitSCM" plugin="git">
+    <configVersion>2</configVersion>
+    <userRemoteConfigs>
+      <hudson.plugins.git.UserRemoteConfig>
+        <url>git@gitlab.com:robobanker/robobanker-marketdata/robobanker-scraper-debentures.git</url>
+        <!-- "SSH GitLab", the STA jobs' read-only deploy key; it must be enabled on this repo in GitLab -->
+        <credentialsId>94d06a56-03bb-46a7-9730-5e792d081fb9</credentialsId>
+      </hudson.plugins.git.UserRemoteConfig>
+    </userRemoteConfigs>
+    <branches>
+      <hudson.plugins.git.BranchSpec>
+        <name>refs/tags/${TAG_NAME}</name>
+      </hudson.plugins.git.BranchSpec>
+    </branches>
+    <doGenerateSubmoduleConfigurations>false</doGenerateSubmoduleConfigurations>
+    <submoduleCfg class="empty-list"/>
+    <extensions/>
+  </scm>
+  <canRoam>true</canRoam>
+  <disabled>false</disabled>
+  <blockBuildWhenDownstreamBuilding>false</blockBuildWhenDownstreamBuilding>
+  <blockBuildWhenUpstreamBuilding>false</blockBuildWhenUpstreamBuilding>
+  <triggers/>
+  <concurrentBuild>false</concurrentBuild>
+  <customWorkspace>workspace/robobanker-scraper-debentures</customWorkspace>
+  <builders>
+    <hudson.tasks.Shell>
+      <command>set -eu
+echo "${PROJECT_NAME} ${TAG_NAME} -> $(git rev-parse --short HEAD) in ${WORKSPACE}"
+test -f Dockerfile || { echo "Dockerfile missing at this tag: 03-build-image will fail"; exit 1; }
+</command>
+      <configuredLocalRules/>
+    </hudson.tasks.Shell>
+  </builders>
+  <publishers>
+    <hudson.plugins.parameterizedtrigger.BuildTrigger plugin="parameterized-trigger">
+      <configs>
+        <hudson.plugins.parameterizedtrigger.BuildTriggerConfig>
+          <configs>
+            <hudson.plugins.parameterizedtrigger.NodeParameters/>
+            <hudson.plugins.parameterizedtrigger.CurrentBuildParameters/>
+          </configs>
+          <projects>03-robobanker-scraper-debentures-build-image</projects>
+          <condition>SUCCESS</condition>
+          <triggerWithNoParameters>false</triggerWithNoParameters>
+          <triggerFromChildProjects>false</triggerFromChildProjects>
+        </hudson.plugins.parameterizedtrigger.BuildTriggerConfig>
+      </configs>
+    </hudson.plugins.parameterizedtrigger.BuildTrigger>
+  </publishers>
+  <buildWrappers/>
+</project>

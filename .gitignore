@@ -1,2 +1,21 @@
-# Ignore output of scraper
-data.sqlite
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage/
+.pip-cache/
+
+# Jenkins job 03 creates it right before docker build
+wheelhouse/
+
+# Local settings and output
+.env
+.idea/
+*.sqlite
+report.json
