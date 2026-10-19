@@ -1,0 +1,34 @@
+# Runs scraper.py from a pipeline schedule and keeps data.sqlite between runs
+# in this project's package registry (Deploy > Package registry), because each
+# CI job starts from a clean checkout. See README.md for the schedule setup.
+
+stages:
+  - test
+  - scrape
+
+default:
+  image: python:3.12-alpine
+
+# On every push: check the scraper still downloads and parses ANBIMA's files,
+# using a throwaway database. Nothing is uploaded.
+smoke-test:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push"
+  script:
+    - python3 scraper.py --days 7
+
+# From a schedule, or "Run pipeline" on the default branch: download the
+# newest snapshot, add the days not yet saved, upload it as a new snapshot.
+# The upload happens even if some dates failed, so the days that did work
+# are kept; the job still ends as failed so the failure is visible.
+scrape:
+  stage: scrape
+  rules:
+    - if: ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  resource_group: anbima-debentures-database
+  script:
+    - python3 ci/package_registry.py pull
+    - status=0; python3 scraper.py || status=$?
+    - python3 ci/package_registry.py push
+    - exit $status
