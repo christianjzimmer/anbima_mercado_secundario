@@ -1,4 +1,4 @@
-"""Dockerfile, Jenkins 01 -> 03 -> 05, GitLab trigger and Kestra flow stay consistent."""
+"""Dockerfile, Jenkins 01 -> 03 -> 05 -> 07 -> 09, GitLab trigger and Kestra flow stay consistent."""
 
 import fnmatch
 import re
@@ -54,16 +54,17 @@ def test_dockerignore_admits_exactly_what_the_dockerfile_copies():
 
 
 def test_jenkins_chain_lives_in_one_folder_and_triggers_in_order():
-    (build_path, build), (image_path, image), (snap_path, snap) = (job(p) for p in JOBS)
-    folders = {p.rsplit("/", 1)[0] for p in (build_path, image_path, snap_path)}
-    assert folders == {"ROBOBANKER/MARKETDATA/scraper-debentures"}
-    assert [p.rsplit("/", 1)[1] for p in (build_path, image_path, snap_path)] == [
-        p.name.removesuffix(".config.xml") for p in JOBS
-    ]
+    chain = [job(p) for p in JOBS]
+    (build_path, build), (image_path, image), (snap_path, snap), (test_path, testing), (sand_path, sandbox) = chain
+    assert {p.rsplit("/", 1)[0] for p, _ in chain} == {"ROBOBANKER/MARKETDATA/scraper-debentures"}
+    assert [p.rsplit("/", 1)[1] for p, _ in chain] == [p.name.removesuffix(".config.xml") for p in JOBS]
     assert build.find(".//publishers//projects").text == image_path.rsplit("/", 1)[1]
     assert image.find(".//publishers//projects").text == snap_path.rsplit("/", 1)[1]
-    assert {root.find("customWorkspace").text for root in (build, image, snap)} == {f"workspace/{NAME}"}
-    for root in (build, image, snap):
+    assert snap.find(".//publishers//projects").text == test_path.rsplit("/", 1)[1]
+    assert testing.find(".//publishers//downstreamProjectNames").text == sand_path  # 09 is promoted by hand
+    assert sandbox.find(".//publishers//downstreamProjectNames") is None  # end of the chain
+    assert {root.find("customWorkspace").text for _, root in chain} == {f"workspace/{NAME}"}
+    for _, root in chain:
         defaults = {
             p.find("name").text: getattr(p.find("defaultValue"), "text", None)
             for p in root.findall(".//parameterDefinitions/*")
@@ -80,6 +81,18 @@ def test_image_job_installs_the_published_wheel_and_smoke_tests_it():
     assert 'IMAGE="nexus.robobanker.com.br/internal/${PROJECT_NAME}:snapshot-${TAG_NAME}"' in command
     assert "scraper-debentures --version" in command
     assert "md-analyzer" not in command and "8501" not in command
+
+
+def test_deploy_steps_call_rundeck_and_stay_off_until_it_has_the_jobs():
+    # Kestra cannot pull from Nexus: 07/09 have Rundeck pull the image onto the Kestra host.
+    for path in JOBS[3:]:
+        root = job(path)[1]
+        rundeck = root.find(".//publishers/org.jenkinsci.plugins.rundeck.RundeckNotifier")
+        assert rundeck.find("rundeckInstance").text == "Rundeck RoboBanker"
+        assert rundeck.find("options").text == "VERSION=${TAG_NAME}"
+        assert rundeck.find("shouldWaitForRundeckJob").text == "true"
+        # a placeholder job id must never run: enable together with the real UUID
+        assert (rundeck.find("jobId").text == "REPLACE-WITH-RUNDECK-JOB-UUID") == (root.find("disabled").text == "true")
 
 
 def test_gitlab_triggers_the_first_jenkins_job_on_tags():

@@ -84,7 +84,9 @@ window (Kestra then mails the failure); 2 for bad settings.
   (must equal the `pyproject.toml` version) publishes `X.Y.Z` and triggers Jenkins.
 - **Image** (`Dockerfile`, `jenkins/`): Jenkins 01 → 03 → 05 builds the image from the
   published wheel, installing offline, and pushes
-  `nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-vX.Y.Z`.
+  `nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-vX.Y.Z`. Then 07
+  (testing) and 09 (sandbox) have a Rundeck job pull it onto the Kestra host, since Kestra cannot
+  pull from Nexus; both stay disabled until those Rundeck jobs exist.
   `jenkins/provision_jobs.py` creates the jobs; setup steps are in [jenkins/README.md](jenkins/README.md).
 - **Schedule** (`deploy/kestra/scraper-debentures.yml`): Kestra runs the image at 08:00
   Sao Paulo time, Monday to Friday, with the archive folder mounted from

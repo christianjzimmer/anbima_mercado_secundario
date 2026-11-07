@@ -92,7 +92,15 @@ class FakeJenkins(BaseHTTPRequestHandler):
 @pytest.fixture
 def jenkins(monkeypatch):
     FakeJenkins.items = {"ROBOBANKER": "<folder/>", "ROBOBANKER/MARKETDATA": "<folder/>"}
-    FakeJenkins.plugins = {"cloudbees-folder", "git", "git-parameter", "parameterized-trigger", "credentials-binding"}
+    FakeJenkins.plugins = {
+        "cloudbees-folder",
+        "git",
+        "git-parameter",
+        "parameterized-trigger",
+        "credentials-binding",
+        "rundeck",
+        "build-pipeline-plugin",
+    }
     FakeJenkins.credentials = {
         "gitlab-marketdata-package-registry": "ROBOBANKER/MARKETDATA",
         "94d06a56-03bb-46a7-9730-5e792d081fb9": "",
@@ -115,18 +123,22 @@ def test_creates_the_folder_and_the_chain_then_updates_it(jenkins, capsys):
         f"{FOLDER}/01-robobanker-scraper-debentures-build",
         f"{FOLDER}/03-robobanker-scraper-debentures-build-image",
         f"{FOLDER}/05-robobanker-scraper-debentures-snapshot",
+        f"{FOLDER}/07-robobanker-scraper-debentures-to-testing",
+        f"{FOLDER}/09-robobanker-scraper-debentures-to-sandbox",
     ]
     for path, xml in jobs.items():  # uploaded verbatim
         assert xml == (ROOT / "jenkins" / f"{path.rsplit('/', 1)[1]}.config.xml").read_text(encoding="utf-8")
     assert "cloudbees-folder" in FakeJenkins.items[FOLDER]
     out = capsys.readouterr().out
     assert f"folder  {FOLDER}: created" in out
-    assert out.index("05-robobanker") < out.index("03-robobanker") < out.index("01-robobanker")
+    # each trigger target exists before the job that triggers it: 09, 07, 05, 03, 01
+    steps = ["09-robobanker", "07-robobanker", "05-robobanker", "03-robobanker", "01-robobanker"]
+    assert [out.index(s) for s in steps] == sorted(out.index(s) for s in steps)
     assert "WARNING" not in out
 
     FakeJenkins.posts.clear()
     assert provision_jobs.main(["--url", jenkins]) == 0  # second run: update in place
-    assert all(p.endswith("/config.xml") for p in FakeJenkins.posts) and len(FakeJenkins.posts) == 3
+    assert all(p.endswith("/config.xml") for p in FakeJenkins.posts) and len(FakeJenkins.posts) == 5
     assert "created" not in capsys.readouterr().out
 
 
@@ -135,7 +147,7 @@ def test_dry_run_changes_nothing(jenkins, capsys):
     assert FakeJenkins.posts == []
     out = capsys.readouterr().out
     assert f"folder  {FOLDER}: would create" in out
-    assert out.count(": would create") == 4
+    assert out.count(": would create") == 6  # the folder and five jobs
 
 
 def test_warns_about_missing_plugins_and_credentials(jenkins, capsys):
@@ -163,5 +175,13 @@ def test_offline_export(tmp_path, monkeypatch):
 
 def test_requirements_come_from_the_job_files():
     plugins, credentials = provision_jobs.requirements(provision_jobs.load_jobs(ROOT / "jenkins"))
-    assert plugins == {"cloudbees-folder", "git", "git-parameter", "parameterized-trigger", "credentials-binding"}
+    assert plugins == {
+        "cloudbees-folder",
+        "git",
+        "git-parameter",
+        "parameterized-trigger",
+        "credentials-binding",
+        "rundeck",
+        "build-pipeline-plugin",
+    }
     assert credentials == {"94d06a56-03bb-46a7-9730-5e792d081fb9", "gitlab-marketdata-package-registry"}

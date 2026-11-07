@@ -1,15 +1,16 @@
 <?xml version="1.1" encoding="UTF-8"?>
 <!-- Job: ROBOBANKER/MARKETDATA/scraper-debentures/05-robobanker-scraper-debentures-snapshot
      Step 05 (copy of marketdata's 05-robobanker-marketdata-snapshot): pushes 03's image
-     :snapshot-<tag> to Nexus (the node's docker is logged in to nexus.robobanker.com.br), where
-     Kestra pulls it. End of the chain: Kestra runs the image, there is no Docker 07.
+     :snapshot-<tag> to Nexus (the node's docker is logged in to nexus.robobanker.com.br), then
+     triggers 07-robobanker-scraper-debentures-to-testing, whose Rundeck job pulls the image onto
+     the Kestra host (Kestra cannot pull from Nexus). Skipped while 07 is disabled.
      The Nexus repository "internal" disallows redeploy, so a moving :snapshot-latest can be
      pushed only once. As for the analyzer, that push is best effort: :snapshot-<tag> is the
      image to reference, and it must succeed.
      Uploaded as-is by robobanker-marketdata's provision_jobs.py. -->
 <project>
   <actions/>
-  <description>Step 05: push robobanker-scraper-debentures:snapshot-&lt;tag&gt; (built by 03) to Nexus.</description>
+  <description>Step 05: push robobanker-scraper-debentures:snapshot-&lt;tag&gt; (built by 03) to Nexus, then trigger 07.</description>
   <keepDependencies>false</keepDependencies>
   <properties>
     <jenkins.model.BuildDiscarderProperty>
@@ -58,6 +59,21 @@ docker push ${IMAGE}:snapshot-latest \
       <configuredLocalRules/>
     </hudson.tasks.Shell>
   </builders>
-  <publishers/>
+  <publishers>
+    <hudson.plugins.parameterizedtrigger.BuildTrigger plugin="parameterized-trigger">
+      <configs>
+        <hudson.plugins.parameterizedtrigger.BuildTriggerConfig>
+          <configs>
+            <hudson.plugins.parameterizedtrigger.CurrentBuildParameters/>
+            <hudson.plugins.parameterizedtrigger.NodeParameters/>
+          </configs>
+          <projects>07-robobanker-scraper-debentures-to-testing</projects>
+          <condition>SUCCESS</condition>
+          <triggerWithNoParameters>false</triggerWithNoParameters>
+          <triggerFromChildProjects>false</triggerFromChildProjects>
+        </hudson.plugins.parameterizedtrigger.BuildTriggerConfig>
+      </configs>
+    </hudson.plugins.parameterizedtrigger.BuildTrigger>
+  </publishers>
   <buildWrappers/>
 </project>

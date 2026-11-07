@@ -5,7 +5,7 @@
     # preview: what would be created or updated, plus the plugin and credential checks
     python jenkins/provision_jobs.py --dry-run
 
-    # create the folder and the 01/03/05 jobs (idempotent: existing jobs are updated in place)
+    # create the folder and the 01/03/05/07/09 jobs (idempotent: existing jobs are updated in place)
     python jenkins/provision_jobs.py
 
     # offline: write the configs to inspect them
@@ -213,7 +213,7 @@ def check_requirements(jenkins: Jenkins, jobs: list[Job]) -> list[str]:
 
 def provision(jenkins: Jenkins, jobs: list[Job], *, dry_run: bool = False) -> list[str]:
     report = []
-    # 05, 03, 01: each job's trigger target already exists when the job is saved
+    # 09, 07, 05, 03, 01: each job's trigger target already exists when the job is saved
     for job in sorted(jobs, key=lambda j: j.path, reverse=True):
         report += jenkins.ensure_folders(job.folder, dry_run=dry_run)
         report.append(f"job     {job.path}: {jenkins.upsert(job.path, job.source, dry_run=dry_run)}")

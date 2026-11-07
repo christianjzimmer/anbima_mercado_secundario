@@ -8,6 +8,9 @@ GitLab tag vX.Y.Z → lint, typecheck, test → build + publish wheel X.Y.Z → 
   → 03-robobanker-scraper-debentures-build-image  pip wheel robobanker-scraper-debentures==X.Y.Z,
                                                   docker build, --help / --version smoke test
   → 05-robobanker-scraper-debentures-snapshot     docker push to Nexus
+  → 07-robobanker-scraper-debentures-to-testing   Rundeck: pull the image on the testing Kestra host
+  ⇢ 09-robobanker-scraper-debentures-to-sandbox   Rundeck: pull it on the sandbox Kestra host
+                                                  (promoted by hand from 07, Build Pipeline view)
 image: nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-vX.Y.Z
 ```
 
@@ -15,10 +18,20 @@ Kestra runs the image (flow `deploy/kestra/scraper-debentures.yml`). `:snapshot-
 pushed too, but the Nexus repository `internal` disallows redeploy, so only its first push
 succeeds; reference `:snapshot-<tag>`.
 
+Kestra has no Nexus credentials and never pulls an image itself: it runs what is already in the
+Docker of the host it uses. Like marketdata (`07-robobanker-market-to-testing`, maintained by the
+backend team), 07 and 09 put the image there through a Rundeck job ("Rundeck RoboBanker",
+option `VERSION=${TAG_NAME}`). Those Rundeck jobs do not exist yet, so 07 and 09 are committed
+**disabled** with `REPLACE-WITH-RUNDECK-JOB-UUID`, and the chain stops after 05. For each one:
+create the Rundeck job (pull `…/robobanker-scraper-debentures:snapshot-${VERSION}` on the Docker
+host that runs the flow: the Kestra host itself, since the flow sets no `host:`), put its UUID in
+`<jobId>`, set `<disabled>false</disabled>` and run `provision_jobs.py` again. A test keeps a
+placeholder id from ever being enabled.
+
 Jenkins does not read these files from Git. `provision_jobs.py` (standard library only) uploads
 them: it creates the `ROBOBANKER/MARKETDATA/scraper-debentures` folder if missing, creates or
-updates the three jobs (05, 03, then 01, so every trigger target exists), and warns when a
-plugin or credential the jobs use is missing. Run it again after changing a `*.config.xml`.
+updates the five jobs (09, 07, 05, 03, then 01, so every trigger target exists), and warns when
+a plugin or credential the jobs use is missing. Run it again after changing a `*.config.xml`.
 
 ```bash
 export JENKINS_URL=https://jenkins.robobanker.com.br
@@ -45,3 +58,5 @@ Before the first tag:
    as the marketdata chain).
 5. GitLab CI/CD variables `JENKINS_URL`, `JENKINS_USER` + `JENKINS_TOKEN` (or
    `JENKINS_REMOTE_TOKEN`), protected, and `v*` tags protected.
+6. The Rundeck jobs for 07 and 09 (see above); until then the image reaches Nexus but no Kestra
+   host, and the flow cannot run.

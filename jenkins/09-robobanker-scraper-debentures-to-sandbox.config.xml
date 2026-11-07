@@ -1,0 +1,66 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<!-- Job: ROBOBANKER/MARKETDATA/scraper-debentures/09-robobanker-scraper-debentures-to-sandbox
+     Step 09, promoted by hand from 07: deploys the image to sandbox. End of the chain.
+     Copy of elasbank-backend's and the analyzer's 09-*-to-sandbox: no build step, only the Rundeck
+     job "robobanker-scraper-debentures to sandbox" with VERSION=${TAG_NAME}.
+     DISABLED until that Rundeck job exists: create it in "Rundeck RoboBanker" (pull
+     nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-${VERSION} on the
+     sandbox Kestra host that runs deploy/kestra/scraper-debentures.yml, and point the flow at
+     it: Kestra cannot pull from Nexus itself), put its UUID in <jobId> and set <disabled>false</disabled>.
+     Uploaded as-is by jenkins/provision_jobs.py. -->
+<project>
+  <actions/>
+  <description>Step 09: deploy robobanker-scraper-debentures:snapshot-&lt;tag&gt; to sandbox (Rundeck).</description>
+  <keepDependencies>false</keepDependencies>
+  <properties>
+    <jenkins.model.BuildDiscarderProperty>
+      <strategy class="hudson.tasks.LogRotator">
+        <daysToKeep>-1</daysToKeep>
+        <numToKeep>10</numToKeep>
+        <artifactDaysToKeep>-1</artifactDaysToKeep>
+        <artifactNumToKeep>-1</artifactNumToKeep>
+        <removeLastBuild>false</removeLastBuild>
+      </strategy>
+    </jenkins.model.BuildDiscarderProperty>
+    <hudson.model.ParametersDefinitionProperty>
+      <parameterDefinitions>
+        <hudson.model.StringParameterDefinition>
+          <name>PROJECT_NAME</name>
+          <defaultValue>robobanker-scraper-debentures</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>TAG_NAME</name>
+          <description>Release tag 05 pushed, e.g. v0.1.0</description>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>
+      </parameterDefinitions>
+    </hudson.model.ParametersDefinitionProperty>
+  </properties>
+  <scm class="hudson.scm.NullSCM"/>
+  <canRoam>true</canRoam>
+  <disabled>true</disabled>
+  <blockBuildWhenDownstreamBuilding>false</blockBuildWhenDownstreamBuilding>
+  <blockBuildWhenUpstreamBuilding>false</blockBuildWhenUpstreamBuilding>
+  <triggers/>
+  <concurrentBuild>false</concurrentBuild>
+  <customWorkspace>workspace/robobanker-scraper-debentures</customWorkspace>
+  <builders/>
+  <publishers>
+    <org.jenkinsci.plugins.rundeck.RundeckNotifier plugin="rundeck">
+      <rundeckInstance>Rundeck RoboBanker</rundeckInstance>
+      <jobId>REPLACE-WITH-RUNDECK-JOB-UUID</jobId>
+      <options>VERSION=${TAG_NAME}</options>
+      <nodeFilters></nodeFilters>
+      <tagsList/>
+      <shouldWaitForRundeckJob>true</shouldWaitForRundeckJob>
+      <shouldFailTheBuild>false</shouldFailTheBuild>
+      <notifyOnAllStatus>false</notifyOnAllStatus>
+      <includeRundeckLogs>true</includeRundeckLogs>
+      <tailLog>true</tailLog>
+      <jobUser></jobUser>
+      <performUser>RoboRundeck</performUser>
+    </org.jenkinsci.plugins.rundeck.RundeckNotifier>
+  </publishers>
+  <buildWrappers/>
+</project>
