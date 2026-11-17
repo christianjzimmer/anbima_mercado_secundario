@@ -21,12 +21,17 @@ succeeds; reference `:snapshot-<tag>`.
 Kestra has no Nexus credentials and never pulls an image itself: it runs what is already in the
 Docker of the host it uses. Like marketdata (`07-robobanker-market-to-testing`, maintained by the
 backend team), 07 and 09 put the image there through a Rundeck job ("Rundeck RoboBanker",
-option `VERSION=${TAG_NAME}`). Those Rundeck jobs do not exist yet, so 07 and 09 are committed
-**disabled** with `REPLACE-WITH-RUNDECK-JOB-UUID`, and the chain stops after 05. For each one:
-create the Rundeck job (pull `…/robobanker-scraper-debentures:snapshot-${VERSION}` on the Docker
-host that runs the flow: the Kestra host itself, since the flow sets no `host:`), put its UUID in
-`<jobId>`, set `<disabled>false</disabled>` and run `provision_jobs.py` again. A test keeps a
-placeholder id from ever being enabled.
+option `VERSION=${TAG_NAME}`), in the Rundeck project `robobanker-scraper-debentures`:
+
+| Jenkins | Rundeck job | UUID |
+|---|---|---|
+| 07 | `upgrade-testing` | `8136f979-e3e4-4809-bf10-60188bbe12fe` |
+| 09 | `upgrade-sandbox` | `c5cafbb7-4710-44e6-8358-020d003e0978` |
+| (none yet) | `upgrade-production` | `0f47c71b-4ac1-4e69-b104-35619b179850` |
+
+Each pulls `…/robobanker-scraper-debentures:snapshot-${VERSION}` on the Docker host that runs the
+flow (the Kestra host itself, since the flow sets no `host:`) and retags it `:snapshot-latest`.
+A test keeps a placeholder `<jobId>` from ever being enabled.
 
 Jenkins does not read these files from Git. `provision_jobs.py` (standard library only) uploads
 them: it creates the `ROBOBANKER/MARKETDATA/scraper-debentures` folder if missing, creates or
@@ -58,5 +63,5 @@ Before the first tag:
    as the marketdata chain).
 5. GitLab CI/CD variables `JENKINS_URL`, `JENKINS_USER` + `JENKINS_TOKEN` (or
    `JENKINS_REMOTE_TOKEN`), protected, and `v*` tags protected.
-6. The Rundeck jobs for 07 and 09 (see above); until then the image reaches Nexus but no Kestra
-   host, and the flow cannot run.
+6. The Rundeck jobs for 07 and 09 (see above) exist; `provision_jobs.py` must run again after
+   any change to their `<jobId>` or `<disabled>`, since Jenkins does not read these files from Git.

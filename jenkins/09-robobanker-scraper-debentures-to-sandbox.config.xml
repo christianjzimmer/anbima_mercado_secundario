@@ -2,11 +2,9 @@
 <!-- Job: ROBOBANKER/MARKETDATA/scraper-debentures/09-robobanker-scraper-debentures-to-sandbox
      Step 09, promoted by hand from 07: deploys the image to sandbox. End of the chain.
      Copy of elasbank-backend's and the analyzer's 09-*-to-sandbox: no build step, only the Rundeck
-     job "robobanker-scraper-debentures to sandbox" with VERSION=${TAG_NAME}.
-     DISABLED until that Rundeck job exists: create it in "Rundeck RoboBanker" (pull
-     nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-${VERSION} on the
-     sandbox Kestra host that runs deploy/kestra/scraper-debentures.yml, and point the flow at
-     it: Kestra cannot pull from Nexus itself), put its UUID in <jobId> and set <disabled>false</disabled>.
+     job robobanker-scraper-debentures/upgrade-sandbox with VERSION=${TAG_NAME}.
+     That Rundeck job pulls nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-${VERSION}
+     on the sandbox Kestra host (kestra-sandbox-1) and retags it :snapshot-latest (Kestra cannot pull from Nexus itself).
      Uploaded as-is by jenkins/provision_jobs.py. -->
 <project>
   <actions/>
@@ -39,7 +37,7 @@
   </properties>
   <scm class="hudson.scm.NullSCM"/>
   <canRoam>true</canRoam>
-  <disabled>true</disabled>
+  <disabled>false</disabled>
   <blockBuildWhenDownstreamBuilding>false</blockBuildWhenDownstreamBuilding>
   <blockBuildWhenUpstreamBuilding>false</blockBuildWhenUpstreamBuilding>
   <triggers/>
@@ -49,7 +47,7 @@
   <publishers>
     <org.jenkinsci.plugins.rundeck.RundeckNotifier plugin="rundeck">
       <rundeckInstance>Rundeck RoboBanker</rundeckInstance>
-      <jobId>REPLACE-WITH-RUNDECK-JOB-UUID</jobId>
+      <jobId>c5cafbb7-4710-44e6-8358-020d003e0978</jobId>
       <options>VERSION=${TAG_NAME}</options>
       <nodeFilters></nodeFilters>
       <tagsList/>
