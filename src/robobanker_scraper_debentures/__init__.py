@@ -1,3 +1,3 @@
 """ANBIMA debentures secondary-market rates, pushed to the RoboBanker PMS."""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
