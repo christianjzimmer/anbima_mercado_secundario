@@ -60,9 +60,8 @@ def _cnpj(value: str) -> str | None:
     if re.search(r"[A-Za-z]", value):
         return None
     digits = re.sub(r"\D", "", value)
-    if not digits or len(digits) > 14:
+    if len(digits) != 14:  # the export is text and keeps leading zeros: no padding
         return None
-    digits = digits.zfill(14)
     if len(set(digits)) == 1:
         return None
     nums = [int(c) for c in digits]
