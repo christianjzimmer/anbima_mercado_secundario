@@ -82,6 +82,14 @@ def test_snd_maps_codes_to_isins(characteristics):
     assert characteristics["KLBNA2"].nominal_value == 10000.0
 
 
+def test_snd_cnpj_is_14_digits_or_none():
+    assert snd._cnpj("33.000.167/0001-01") == "33000167000101"
+    assert snd._cnpj("8213823000107") == "08213823000107"
+    assert snd._cnpj(" 08213823000107 ") == "08213823000107"
+    for bad in ("", "--", "33000167000102", "330001670001011", "00000000000000", "3300016700010A"):
+        assert snd._cnpj(bad) is None
+
+
 def test_snd_rejects_other_layouts():
     with pytest.raises(ValueError, match="header row not found"):
         snd.parse("PARA CONSULTAR ...\r\n")

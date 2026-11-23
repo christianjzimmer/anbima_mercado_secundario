@@ -51,7 +51,7 @@ From the newest date, as `tesouro_prices.js` does for government bonds:
 
 New assets look exactly like the Node job's: `sec_type=bond`, `sub_sectype=debenture`,
 name `DB | <code> | <issuer> | <dd/mm/yyyy> | <index>`, short name `DB | <code>`, issuer
-by name, BRL/BRAZIL, and a bond row whose index links point to `cash in brl`.
+by name (plus `issuer_doc_id`, the SND CNPJ when valid), BRL/BRAZIL, and a bond row whose index links point to `cash in brl`.
 
 PMS has no slot for Desvio Padrão, % PU Par, % Reune or the NTN-B reference. They are kept,
 with every other column, in the SQLite archive (`RB_DEBENTURES_ARCHIVE`, table `data`, one

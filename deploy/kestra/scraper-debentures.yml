@@ -28,7 +28,7 @@ tasks:
   - id: scraper_debentures
     type: io.kestra.plugin.scripts.shell.Commands
     # image built by Jenkins 03-robobanker-scraper-debentures-build-image from the repo tag
-    containerImage: "{{ envs.scraper_debentures_image ?? 'nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-v0.1.1' }}"
+    containerImage: "{{ envs.scraper_debentures_image ?? 'nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-v0.1.2' }}"
 
     taskRunner:
       type: io.kestra.plugin.scripts.runner.docker.Docker

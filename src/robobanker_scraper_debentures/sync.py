@@ -211,6 +211,8 @@ class Sync:
                 "settle_currency": "BRL",
                 "trade_currency": "BRL",
             }
+            if snd.cnpj:
+                asset["issuer_doc_id"] = snd.cnpj
             uuid = self.client.post("/asset", asset, retry=False)["uuid"]
             log.info("%s: asset created %s", row["codigo"], uuid)
         self.ensure_bond(uuid)

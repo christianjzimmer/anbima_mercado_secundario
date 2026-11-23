@@ -1,4 +1,5 @@
 import copy
+import dataclasses
 import datetime
 
 import pytest
@@ -162,6 +163,7 @@ def test_run_updates_known_assets_and_creates_missing_ones(rows, characteristics
         "name": "DB | AEGE16 | EQUIPAV SANEAMENTO S.A. | 11/03/2034 | DI + 3.9",
         "short_name": "DB | AEGE16",
         "issuer": "EQUIPAV SANEAMENTO S.A.",
+        "issuer_doc_id": "15385166000140",
         "sec_type": "bond",
         "sub_sectype": "debenture",
         "country_of_risk": "BRAZIL",
@@ -195,6 +197,14 @@ def test_existing_asset_without_isin_is_reused(rows, characteristics):
         "/asset/old-aege/external-identifier",
         {"external_identifier_id": 7, "name": "braegedbs057"},
     ) in pms.calls
+
+
+def test_creation_without_a_valid_cnpj_sends_no_issuer_doc_id(rows, characteristics):
+    chars = {**characteristics, "AEGE16": dataclasses.replace(characteristics["AEGE16"], cnpj=None)}
+    pms = FakePms()
+    Sync(pms).run([by_code(rows)["AEGE16"]], chars)
+    body = next(c[2] for c in pms.calls if c[:2] == ("POST", "/asset"))
+    assert "issuer_doc_id" not in body
 
 
 def test_backfill_writes_history_only(rows, characteristics):

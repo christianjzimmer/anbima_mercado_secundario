@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import re
 from dataclasses import dataclass
 
 from . import http
@@ -53,6 +54,26 @@ def _number(value: str) -> float | None:
         return None
 
 
+def _cnpj(value: str) -> str | None:
+    """14-digit CNPJ with valid check digits, else None."""
+    # ponytail: digits only; alphanumeric CNPJs (2026+) give None
+    if re.search(r"[A-Za-z]", value):
+        return None
+    digits = re.sub(r"\D", "", value)
+    if not digits or len(digits) > 14:
+        return None
+    digits = digits.zfill(14)
+    if len(set(digits)) == 1:
+        return None
+    nums = [int(c) for c in digits]
+    for n in (12, 13):
+        weights = [*range(n - 7, 1, -1), *range(9, 1, -1)][:n]
+        check = sum(w * d for w, d in zip(weights, nums, strict=False)) % 11
+        if nums[n] != (0 if check < 2 else 11 - check):
+            return None
+    return digits
+
+
 def parse(text: str) -> dict[str, Debenture]:
     """Debentures with an ISIN, by code. A registered row wins over an excluded one."""
     lines = text.splitlines()
@@ -79,7 +100,7 @@ def parse(text: str) -> dict[str, Debenture]:
             issuer=row["Empresa"],
             isin=isin,
             status=row["Situacao"],
-            cnpj=row.get("CNPJ") or None,
+            cnpj=_cnpj(row.get("CNPJ", "")),
             issue_date=_date(row.get("Data de Emissao", "")),
             maturity_date=_date(row["Data de Vencimento"]),
             nominal_value=_number(row.get("Valor Nominal na Emissao", "")),
