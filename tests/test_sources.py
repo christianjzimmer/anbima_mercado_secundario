@@ -85,8 +85,16 @@ def test_snd_maps_codes_to_isins(characteristics):
 def test_snd_cnpj_is_14_digits_or_none():
     assert snd._cnpj("33.000.167/0001-01") == "33000167000101"
     assert snd._cnpj(" 08213823000107 ") == "08213823000107"
-    for bad in ("", "--", "8213823000107", "191", "33000167000102", "330001670001011",
-                "00000000000000", "3300016700010A"):
+    for bad in (
+        "",
+        "--",
+        "8213823000107",
+        "191",
+        "33000167000102",
+        "330001670001011",
+        "00000000000000",
+        "3300016700010A",
+    ):
         assert snd._cnpj(bad) is None
 
 
@@ -95,3 +103,27 @@ def test_snd_rejects_other_layouts():
         snd.parse("PARA CONSULTAR ...\r\n")
     with pytest.raises(ValueError, match="columns missing"):
         snd.parse("Codigo do Ativo\tEmpresa\r\nX\tY\r\n")
+
+
+def _snd(*rows):
+    head = "Codigo do Ativo\tEmpresa\tSituacao\tISIN\tData de Vencimento\tCNPJ"
+    return "\r\n".join([head, *("\t".join(r) for r in rows)])
+
+
+A, B = "33000167000101", "08213823000107"
+
+
+def test_snd_repeated_code_registered_row_wins_whatever_the_order():
+    for rows in (
+        [("X11", "N", "Excluido", "BRXXXXDBS011", "", A), ("X11", "N", "Registrado", "BRXXXXDBS011", "", B)],
+        [("X11", "N", "Registrado", "BRXXXXDBS011", "", B), ("X11", "N", "Excluido", "BRXXXXDBS011", "", A)],
+    ):
+        assert snd.parse(_snd(*rows))["X11"].cnpj == B
+
+
+def test_snd_repeated_code_different_cnpjs_at_the_same_rank_give_none():
+    for status in ("Registrado", "Excluido"):
+        rows = [("X11", "N", status, "BRXXXXDBS011", "", c) for c in (A, B, A)]
+        assert snd.parse(_snd(*rows))["X11"].cnpj is None
+    same = [("X11", "N", "Registrado", "BRXXXXDBS011", "", c) for c in (A, "", A)]
+    assert snd.parse(_snd(*same))["X11"].cnpj == A

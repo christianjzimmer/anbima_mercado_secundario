@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 import datetime
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import http
 
@@ -87,6 +87,7 @@ def parse(text: str) -> dict[str, Debenture]:
         raise ValueError(f"SND export: columns missing: {sorted(missing)}")
 
     result: dict[str, Debenture] = {}
+    cnpjs: dict[str, set[str]] = {}  # code -> the CNPJs listed at the kept row's rank
     for cells in reader:
         if len(cells) < len(header) // 2:
             continue
@@ -106,8 +107,21 @@ def parse(text: str) -> dict[str, Debenture]:
             index=row.get("indice") or None,
             incentivized=row.get("Deb. Incent. (Lei 12.431)") == "S",
         )
-        if code not in result or debenture.status == "Registrado":
+        kept = result.get(code)
+        registered = debenture.status == "Registrado"
+        if kept is None or (registered and kept.status != "Registrado"):
+            cnpjs[code] = set()
+        elif registered != (kept.status == "Registrado"):
+            continue  # an excluded row after the registered one
+        if kept is None or registered:
             result[code] = debenture
+        if debenture.cnpj:
+            cnpjs[code].add(debenture.cnpj)
+    # different CNPJs at the kept rank give none: sync must never send a wrong issuer_doc_id
+    for code, found in cnpjs.items():
+        cnpj = next(iter(found)) if len(found) == 1 else None
+        if result[code].cnpj != cnpj:
+            result[code] = replace(result[code], cnpj=cnpj)
     if not result:
         raise ValueError("SND export has no debentures with an ISIN")
     return result
