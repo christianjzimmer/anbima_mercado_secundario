@@ -3,7 +3,7 @@
 The public page anbima.com.br/pt_br/informar/precos-e-indices/precos/taxas-de-cri-e-cra/
 exports its last five business days as one CSV (Latin-1, ``;``-separated, decimal comma).
 The file has no CRI/CRA column: CRA codes keep the ``CRA`` prefix, CRI codes are B3's
-new-style codes. Without ``filtroTermo`` the endpoint answers 500.
+new-style codes. Without both ``filtroTermo`` and ``filtroData`` (empty is fine) the endpoint answers 500.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import io
 from . import http
 from .anbima import ENCODING, MISSING, Row, parse_date, parse_number
 
-URL = "https://www.anbima.com.br/pt_br/anbima/TaxasCriCraExport/exportarCSV?filtroTermo="
+URL = "https://www.anbima.com.br/pt_br/anbima/TaxasCriCraExport/exportarCSV?filtroTermo=&filtroData="
 
 COLUMNS = [
     ("Data de Referência", "data_referencia"),

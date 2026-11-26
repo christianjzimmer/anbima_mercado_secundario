@@ -101,3 +101,9 @@ def test_a_blank_code_does_not_break_the_parse():
     cells[5] = b""
     row = cri_cra.parse(lines[0] + b"\n" + b";".join(cells) + b"\n")[0]
     assert (row["codigo"], row["tipo"]) == (None, "cri")
+
+
+def test_the_export_url_has_both_empty_filters():
+    assert cri_cra.URL == (
+        "https://www.anbima.com.br/pt_br/anbima/TaxasCriCraExport/exportarCSV?filtroTermo=&filtroData="
+    )
