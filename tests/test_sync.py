@@ -5,13 +5,14 @@ import pytest
 
 from robobanker_scraper_debentures import sync
 from robobanker_scraper_debentures.pms import PmsError
-from robobanker_scraper_debentures.sync import Sync, asset_name, bond_update, price_history
+from robobanker_scraper_debentures.sync import Sync, asset_name, bond_update, index_text, price_history
 
 
 class FakePms:
     """Answers like the PMS endpoints the sync uses, and records every call."""
 
-    def __init__(self, known=None, bonds=None, named=None, fail=None):
+    def __init__(self, known=None, bonds=None, named=None, fail=None, matches=None):
+        self.matches = dict(matches or {})  # debtor name -> {"firmId", "name"}; others answer null
         self.known = dict(known or {})  # lowercase ISIN -> uuid
         self.bonds = set(bonds if bonds is not None else self.known.values())
         self.named = dict(named or {})  # asset name -> uuid (assets without ISIN)
@@ -38,6 +39,8 @@ class FakePms:
 
     def post(self, path, data, *, retry=True):
         self._record("POST", path, data)
+        if path == "/api/v1/credit-risk/system/firms/match":
+            return {"matches": {n: self.matches.get(n) for n in data["names"]}}
         if path == "/bulk/assets-external-identifiers":
             assert data["external_identifier_id"] == 7
             asked = data["external_ticker"].split(",")
@@ -61,6 +64,8 @@ class FakePms:
 
     def put(self, path, data):
         self._record("PUT", path, data)
+        if path == "/api/v1/credit-risk/system/credit-titles/debtors":
+            return {"results": [{"assetUuid": t["assetUuid"], "result": "updated"} for t in data["titles"]]}
         if path.endswith("/bond") and path.split("/")[2] not in self.bonds:
             raise PmsError("PUT", path, 400, "{'asset_bond': ['asset_bond not found for asset']}")
         return {}
@@ -82,6 +87,12 @@ def test_asset_name_matches_the_node_job(rows):
     )
     assert names["KLBNA2"] == "DB | KLBNA2 | KLABIN S/A | 19/03/2029 | 114.65 do DI"
     assert names["ORIG21"] == "DB | ORIG21 | ORIGEM ENERGIA S.A | 15/12/2035 | PREFIXADO 14.15"
+
+
+def test_index_text_keeps_the_debenture_names():
+    assert index_text("IPCA + 7,415%") == "IPCA + 7.415"
+    assert index_text("114,65% do DI") == "114.65 do DI"
+    assert index_text(None) == ""
 
 
 def test_price_history_payload(rows):

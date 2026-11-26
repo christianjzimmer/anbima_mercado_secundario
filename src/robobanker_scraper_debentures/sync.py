@@ -90,12 +90,16 @@ def yyyymmdd(iso_date: str) -> int:
     return int(iso_date.replace("-", ""))
 
 
+def index_text(raw: str | None) -> str:
+    """ANBIMA's index text as it ends an asset name: first ``,`` to ``.``, first ``%`` dropped."""
+    return (raw or "").replace(",", ".", 1).replace("%", "", 1).strip()
+
+
 def asset_name(row: Row) -> str:
     """The Node job's name, byte for byte (JS ``replace`` with a string swaps the first match only)."""
     maturity = row["repac_vencimento"]
     expiration = datetime.date.fromisoformat(maturity).strftime("%d/%m/%Y") if maturity else ""
-    index = (row["indice_correcao"] or "").replace(",", ".", 1).replace("%", "", 1).strip()
-    return f"DB | {row['codigo']} | {row['nome'] or ''} | {expiration} | {index}"[:150]
+    return f"DB | {row['codigo']} | {row['nome'] or ''} | {expiration} | {index_text(row['indice_correcao'])}"[:150]
 
 
 def price_history(rows: Iterable[Row]) -> list[dict[str, Any]]:
@@ -228,6 +232,15 @@ class Sync:
             if not (exc.status == 400 and "already" in exc.body):
                 raise
 
+    def put_bond(self, uuid: str, bond: dict[str, Any]) -> None:
+        try:
+            self.client.put(f"/asset/{uuid}/bond", bond)
+        except PmsError as exc:
+            if not (exc.status == 400 and "not found" in exc.body):
+                raise
+            self.ensure_bond(uuid)  # assets made by older jobs may lack the bond row
+            self.client.put(f"/asset/{uuid}/bond", bond)
+
     def update(self, uuid: str, rows: list[Row], snd: Debenture) -> int:
         """Price history for every date, then (snapshot) asset last price and bond analytics."""
         prices = price_history(rows)
@@ -235,14 +248,7 @@ class Sync:
             self.client.post(f"/asset/{uuid}/price-history", prices)
         if self.snapshot:
             latest = max(rows, key=lambda r: r["data_referencia"])
-            bond = bond_update(latest, snd)
-            try:
-                self.client.put(f"/asset/{uuid}/bond", bond)
-            except PmsError as exc:
-                if not (exc.status == 400 and "not found" in exc.body):
-                    raise
-                self.ensure_bond(uuid)  # assets made by older jobs may lack the bond row
-                self.client.put(f"/asset/{uuid}/bond", bond)
+            self.put_bond(uuid, bond_update(latest, snd))
             if latest["pu"] is not None:
                 self.client.put(
                     f"/asset/{uuid}",

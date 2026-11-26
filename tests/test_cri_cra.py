@@ -93,3 +93,11 @@ def test_download_none_without_data_rows(monkeypatch):
     assert cri_cra.download() is None
     monkeypatch.setattr(cri_cra.http, "get_bytes", lambda url: FIXTURE)
     assert cri_cra.download() == FIXTURE
+
+
+def test_a_blank_code_does_not_break_the_parse():
+    lines = FIXTURE.split(b"\n")
+    cells = lines[3].split(b";")
+    cells[5] = b""
+    row = cri_cra.parse(lines[0] + b"\n" + b";".join(cells) + b"\n")[0]
+    assert (row["codigo"], row["tipo"]) == (None, "cri")

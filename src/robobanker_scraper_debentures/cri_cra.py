@@ -71,6 +71,6 @@ def parse(data: bytes) -> list[Row]:
                 row[name] = parse_date(value)
             else:
                 row[name] = parse_number(value.removesuffix("%"))  # "% Reune" comes as "5%"
-        row["tipo"] = "cra" if row["codigo"].startswith("CRA") else "cri"
+        row["tipo"] = "cra" if (row["codigo"] or "").startswith("CRA") else "cri"
         rows.append(row)
     return rows
