@@ -163,6 +163,17 @@ def test_cri_cra_is_off_unless_asked_for(sources, monkeypatch, tmp_path, charact
     assert json.loads(report.read_text(encoding="utf-8"))["cri_cra"] is None
 
 
+def test_no_debentures_sends_cri_cra_only(sources, monkeypatch, tmp_path, characteristics):
+    pms = FakePms({d.isin.lower(): d.code for d in characteristics.values()})
+    monkeypatch.setattr(cli, "pms_client", lambda: pms)
+    report = tmp_path / "r.json"
+    assert cli.main(["--cri-cra", "--no-debentures", "--json-out", str(report)]) == 0
+    out = json.loads(report.read_text(encoding="utf-8"))
+    assert sources == [] and out["pms"] is None and out["rows"] == 0 and not out["errors"]
+    assert out["cri_cra"]["titles"] == 9 and not out["cri_cra"]["failed"]
+    assert cli.main(["--no-debentures"]) == 2  # without --cri-cra it would do nothing
+
+
 def test_an_empty_cri_cra_export_fails_the_run(sources, monkeypatch, tmp_path, characteristics):
     monkeypatch.setattr(cri_cra, "download", lambda: None)  # header-only export: the last 5 days are always there
     monkeypatch.setattr(cli, "candidate_dates", lambda days: [datetime.date(2026, 10, 16)])

@@ -105,6 +105,6 @@ def test_gitlab_triggers_the_first_jenkins_job_on_tags():
 
 
 def test_kestra_flow_runs_the_cli_with_a_validated_input():
-    assert "scraper-debentures --json-out report.json {{ inputs.dates }}" in FLOW
+    assert "scraper-debentures --json-out report.json --cri-cra --no-debentures {{ inputs.dates }}" in FLOW
     assert 'validator: "^(\\\\d{4}-\\\\d{2}-\\\\d{2}( \\\\d{4}-\\\\d{2}-\\\\d{2})*)?$"' in FLOW
     assert "secret('PMS_SYSTEM_KEY')" in FLOW and "RB_PMS_URL" in FLOW

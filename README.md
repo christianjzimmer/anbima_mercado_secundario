@@ -91,7 +91,8 @@ window (Kestra then mails the failure); 2 for bad settings.
 - **Schedule** (`deploy/kestra/scraper-debentures.yml`): Kestra runs the image at 08:00
   Sao Paulo time, Monday to Friday, with the archive folder mounted from
   `/opt/robobanker/scraper-debentures`. It needs the `PMS_SYSTEM_KEY` secret (or the API-key
-  pair) and the `environment` env.
+  pair) and the `environment` env. Until the cut-over below it runs CRI/CRA only
+  (`--cri-cra --no-debentures`): debentures still come from the Kestra flow `anbima_debentures`.
 
 ### Cut-over from the Node job
 

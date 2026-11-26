@@ -4,6 +4,7 @@
     scraper-debentures 2026-10-08           # (re)send specific dates: price history only
     scraper-debentures --dry-run            # download and match, send nothing
     scraper-debentures --cri-cra            # also send the ANBIMA CRI/CRA rates (opt-in, never on by default)
+    scraper-debentures --cri-cra --no-debentures   # CRI/CRA only: the debenture file is not touched
     scraper-debentures --no-pms --archive data.sqlite   # archive only, no PMS
 
 Settings come from the environment (Kestra sets them), see .env.example.
@@ -71,6 +72,11 @@ def parser() -> argparse.ArgumentParser:
         "--cri-cra",
         action="store_true",
         help="also download the ANBIMA CRI/CRA file and send it (off by default: it writes to the shared price store)",
+    )
+    p.add_argument(
+        "--no-debentures",
+        action="store_true",
+        help="skip the debenture file (no download, archive or PMS write); needs --cri-cra",
     )
     p.add_argument("--dry-run", action="store_true", help="download, parse and match ISINs; send nothing")
     p.add_argument(
@@ -207,18 +213,22 @@ def run(args: argparse.Namespace) -> int:
         "pms": None,
         "cri_cra": None,
     }
+    if args.no_debentures and not args.cri_cra:
+        raise ValueError("--no-debentures needs --cri-cra")
     client = None if args.no_pms or args.dry_run else pms_client()  # fail on settings before downloading
 
-    archive = Archive(args.archive) if args.archive else None
-    try:
-        rows = fetch(dates, archive, report)
-    finally:
-        if archive:
-            archive.close()
+    rows: list[Row] = []
+    if not args.no_debentures:
+        archive = Archive(args.archive) if args.archive else None
+        try:
+            rows = fetch(dates, archive, report)
+        finally:
+            if archive:
+                archive.close()
+        if not report["published"]:
+            report["errors"]["anbima"] = f"no file published for {dates[0]}..{dates[-1]}"
+            log.error(report["errors"]["anbima"])
     report["rows"] = len(rows)
-    if not report["published"]:
-        report["errors"]["anbima"] = f"no file published for {dates[0]}..{dates[-1]}"
-        log.error(report["errors"]["anbima"])
 
     if rows and not args.no_pms:
         push(rows, client, args, report)

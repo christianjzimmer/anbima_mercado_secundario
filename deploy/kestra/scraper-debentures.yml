@@ -1,12 +1,14 @@
-# Not deployed yet. Once deployed, keep this file and the Kestra flow in sync (same rule as
-# robobanker-pms docs/orchestration/kestra/system/marketdata-prepare.yml).
+# Deployed on Kestra sandbox 2026-11-26 for CRI/CRA ONLY (--cri-cra --no-debentures): debentures still come from the
+# Kestra flow anbima_debentures. The debenture cut-over (drop --no-debentures, disable anbima_debentures) is a separate
+# decision: the last price changes from SND curve PU to ANBIMA indicative PU. Keep this file and the Kestra flow in sync
+# (same rule as robobanker-pms docs/orchestration/kestra/system/marketdata-prepare.yml).
 #
 # Kestra secrets: PMS_SYSTEM_KEY (or switch to PMS_CLIENT_UUID + PMS_API_KEY below), SMTP_USER,
 # SMTP_PASSWORD. Kestra envs: environment (production | sandbox | testing),
 # scraper_debentures_image (optional: pins the image tag without editing the flow).
 id: scraper-debentures
 namespace: robobanker
-description: "robobanker-scraper-debentures: ANBIMA debenture rates (PU, yields) into PMS prices and bonds; CRI/CRA rates only with --cri-cra (not enabled here)"
+description: "robobanker-scraper-debentures, CRI/CRA only: ANBIMA CRI/CRA yields into PMS prices and bonds, debtors for the credit ratings (debentures stay with anbima_debentures)"
 
 inputs:
   - id: dates
@@ -28,11 +30,13 @@ tasks:
   - id: scraper_debentures
     type: io.kestra.plugin.scripts.shell.Commands
     # image built by Jenkins 03-robobanker-scraper-debentures-build-image from the repo tag
-    containerImage: "{{ envs.scraper_debentures_image ?? 'nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-v0.1.2' }}"
+    containerImage: "{{ envs.scraper_debentures_image ?? 'nexus.robobanker.com.br/internal/robobanker-scraper-debentures:snapshot-v0.1.3' }}"
 
     taskRunner:
       type: io.kestra.plugin.scripts.runner.docker.Docker
       pullPolicy: IF_NOT_PRESENT
+      memory:
+        memory: "512MB"
       # the SQLite archive keeps every ANBIMA column across runs
       volumes:
         - /opt/robobanker/scraper-debentures:/opt/robobanker/scraper-debentures
@@ -44,6 +48,7 @@ tasks:
       # RB_PMS_API_KEY: "{{ secret('PMS_API_KEY') }}"
       RB_DEBENTURES_ARCHIVE: /opt/robobanker/scraper-debentures/debentures.sqlite
 
+    timeout: PT1H
     taskCache:
       enabled: false
 
@@ -51,8 +56,8 @@ tasks:
       - report.json
 
     commands:
-      # CRI/CRA needs --cri-cra: add it here only after the user's OK on the shared price store.
-      - scraper-debentures --json-out report.json {{ inputs.dates }}
+      # --cri-cra writes to the shared price store (user's OK 2026-11-26); --no-debentures leaves debentures to anbima_debentures
+      - scraper-debentures --json-out report.json --cri-cra --no-debentures {{ inputs.dates }}
 
 outputs:
   - id: report
