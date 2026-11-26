@@ -41,6 +41,7 @@ class CriCraResult:
     failed: dict[str, str] = field(default_factory=dict)
     debtors_matched: int = 0
     debtors_missed: list[str] = field(default_factory=list)
+    debtor_results: dict[str, int] = field(default_factory=dict)  # PMS answer per title: result kind -> count
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -53,6 +54,7 @@ class CriCraResult:
             "failed": self.failed,
             "debtors_matched": self.debtors_matched,
             "debtors_missed": self.debtors_missed,
+            "debtor_results": self.debtor_results,
         }
 
 
@@ -210,7 +212,10 @@ class CriCraSync(Sync):
         result.debtors_missed = sorted(missed)
         for start in range(0, len(items), PMS_BATCH):
             try:
-                self.client.put(DEBTORS_PATH, {"titles": items[start : start + PMS_BATCH]})
+                answer = self.client.put(DEBTORS_PATH, {"titles": items[start : start + PMS_BATCH]})
+                for item in (answer or {}).get("results", []):
+                    kind = str(item.get("result"))
+                    result.debtor_results[kind] = result.debtor_results.get(kind, 0) + 1
             except PmsError as exc:
                 result.failed["debtors"] = str(exc)
                 log.error("debtors: %s", exc)

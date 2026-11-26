@@ -75,6 +75,7 @@ def test_a_missing_cra_is_created_with_its_debtor_as_issuer(rows):
         "failed": {},
         "debtors_matched": 1,
         "debtors_missed": [],
+        "debtor_results": {"updated": 1},
     }
 
 
@@ -166,3 +167,9 @@ def test_a_failure_is_reported_and_the_others_go_on(rows):
     pms = FakePms(fail={("POST", "/asset/new-1/price-history"): PmsError("POST", "/x", 500, "boom")})
     result = CriCraSync(pms, workers=1).run(title(rows, "24D2765715")[:1] + title(rows, "CRA019003JY"))
     assert list(result.failed) == ["24D2765715"] and result.updated == 1
+
+
+def test_the_debtor_results_are_counted_by_kind(rows):
+    pms = FakePms()
+    result = CriCraSync(pms).run([r for r in rows if r["data_referencia"] == "2026-11-25" and r["risco_credito"]])
+    assert result.debtor_results == {"updated": 8}

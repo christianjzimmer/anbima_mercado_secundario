@@ -109,7 +109,7 @@ def test_dry_run_reports_cri_cra_without_pms(sources, tmp_path, monkeypatch):
     monkeypatch.delenv("RB_PMS_URL", raising=False)
     monkeypatch.setattr(cli, "candidate_dates", lambda days: [datetime.date(2026, 10, 16)])
     report = tmp_path / "r.json"
-    assert cli.main(["--dry-run", "--json-out", str(report)]) == 0
+    assert cli.main(["--dry-run", "--cri-cra", "--json-out", str(report)]) == 0
     out = json.loads(report.read_text(encoding="utf-8"))
     assert out["cri_cra"] == {"rows": 13, "titles": 9, "tipos": {"cri": 5, "cra": 4}}
 
@@ -119,7 +119,7 @@ def test_cri_cra_runs_after_the_debentures(sources, monkeypatch, tmp_path, chara
     monkeypatch.setattr(cli, "pms_client", lambda: pms)
     monkeypatch.setattr(cli, "candidate_dates", lambda days: [datetime.date(2026, 10, 16)])
     report = tmp_path / "r.json"
-    assert cli.main(["--json-out", str(report)]) == 0
+    assert cli.main(["--cri-cra", "--json-out", str(report)]) == 0
     out = json.loads(report.read_text(encoding="utf-8"))
     assert out["cri_cra"]["titles"] == 9 and out["cri_cra"]["skipped"] == 0 and not out["cri_cra"]["failed"]
     assert "/api/v1/credit-risk/system/credit-titles/debtors" in pms.paths("PUT")
@@ -128,7 +128,7 @@ def test_cri_cra_runs_after_the_debentures(sources, monkeypatch, tmp_path, chara
 def test_explicit_dates_keep_only_their_cri_cra_rows(sources, monkeypatch, tmp_path):
     monkeypatch.delenv("RB_PMS_URL", raising=False)
     report = tmp_path / "r.json"
-    assert cli.main(["2026-10-16", "2026-11-24", "--dry-run", "--json-out", str(report)]) == 0
+    assert cli.main(["2026-10-16", "2026-11-24", "--dry-run", "--cri-cra", "--json-out", str(report)]) == 0
     assert json.loads(report.read_text(encoding="utf-8"))["cri_cra"]["rows"] == 3
 
 
@@ -141,6 +141,34 @@ def test_a_cri_cra_failure_keeps_the_debentures_and_exits_1(sources, monkeypatch
     pms = FakePms({d.isin.lower(): d.code for d in characteristics.values()})
     monkeypatch.setattr(cli, "pms_client", lambda: pms)
     report = tmp_path / "r.json"
-    assert cli.main(["--json-out", str(report)]) == 1
+    assert cli.main(["--cri-cra", "--json-out", str(report)]) == 1
     out = json.loads(report.read_text(encoding="utf-8"))
     assert "anbima down" in out["errors"]["cri_cra"] and out["pms"]["updated"] == 6
+
+
+def test_cri_cra_is_off_unless_asked_for(sources, monkeypatch, tmp_path, characteristics):
+    def never():
+        raise AssertionError("the CRI/CRA file must not be touched without --cri-cra")
+
+    monkeypatch.setattr(cri_cra, "download", never)
+    monkeypatch.setattr(cli, "candidate_dates", lambda days: [datetime.date(2026, 10, 16)])
+    pms = FakePms({d.isin.lower(): d.code for d in characteristics.values()})
+    monkeypatch.setattr(cli, "pms_client", lambda: pms)
+    report = tmp_path / "r.json"
+    assert cli.main(["--json-out", str(report)]) == 0
+    assert json.loads(report.read_text(encoding="utf-8"))["cri_cra"] is None
+    assert not any("credit-risk" in path for path in pms.paths())
+    monkeypatch.delenv("RB_PMS_URL", raising=False)
+    assert cli.main(["--dry-run", "--json-out", str(report)]) == 0
+    assert json.loads(report.read_text(encoding="utf-8"))["cri_cra"] is None
+
+
+def test_an_empty_cri_cra_export_fails_the_run(sources, monkeypatch, tmp_path, characteristics):
+    monkeypatch.setattr(cri_cra, "download", lambda: None)  # header-only export: the last 5 days are always there
+    monkeypatch.setattr(cli, "candidate_dates", lambda days: [datetime.date(2026, 10, 16)])
+    pms = FakePms({d.isin.lower(): d.code for d in characteristics.values()})
+    monkeypatch.setattr(cli, "pms_client", lambda: pms)
+    report = tmp_path / "r.json"
+    assert cli.main(["--cri-cra", "--json-out", str(report)]) == 1
+    out = json.loads(report.read_text(encoding="utf-8"))
+    assert out["errors"]["cri_cra"] == "not published" and out["pms"]["updated"] == 6
