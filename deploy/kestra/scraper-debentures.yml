@@ -6,7 +6,7 @@
 # scraper_debentures_image (optional: pins the image tag without editing the flow).
 id: scraper-debentures
 namespace: robobanker
-description: "robobanker-scraper-debentures: ANBIMA debenture rates (PU, yields) into PMS prices and bonds"
+description: "robobanker-scraper-debentures: ANBIMA debenture rates (PU, yields) into PMS prices and bonds; CRI/CRA rates only with --cri-cra (not enabled here)"
 
 inputs:
   - id: dates
@@ -51,6 +51,7 @@ tasks:
       - report.json
 
     commands:
+      # CRI/CRA needs --cri-cra: add it here only after the user's OK on the shared price store.
       - scraper-debentures --json-out report.json {{ inputs.dates }}
 
 outputs:

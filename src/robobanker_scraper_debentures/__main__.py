@@ -3,10 +3,12 @@
     scraper-debentures                      # weekdays of the last 7 days -> PMS (+ archive)
     scraper-debentures 2026-10-08           # (re)send specific dates: price history only
     scraper-debentures --dry-run            # download and match, send nothing
+    scraper-debentures --cri-cra            # also send the ANBIMA CRI/CRA rates (opt-in, never on by default)
     scraper-debentures --no-pms --archive data.sqlite   # archive only, no PMS
 
 Settings come from the environment (Kestra sets them), see .env.example.
-Exit status: 0 success, 1 any date or debenture failed or nothing was published, 2 bad usage.
+Exit status: 0 success, 1 any date, debenture or (with --cri-cra) CRI/CRA title failed or nothing was published
+(an empty CRI/CRA export counts), 2 bad usage.
 """
 
 from __future__ import annotations
@@ -19,9 +21,10 @@ import os
 import sys
 from typing import Any
 
-from . import __version__, anbima, snd
+from . import __version__, anbima, cri_cra, snd
 from .anbima import Row
 from .archive import Archive
+from .cri_cra_sync import CriCraSync
 from .pms import PmsClient, PmsError
 from .sync import Sync
 
@@ -64,6 +67,11 @@ def parser() -> argparse.ArgumentParser:
         help="SQLite file keeping every column (env RB_DEBENTURES_ARCHIVE)",
     )
     p.add_argument("--no-pms", action="store_true", help="do not talk to the PMS (archive only)")
+    p.add_argument(
+        "--cri-cra",
+        action="store_true",
+        help="also download the ANBIMA CRI/CRA file and send it (off by default: it writes to the shared price store)",
+    )
     p.add_argument("--dry-run", action="store_true", help="download, parse and match ISINs; send nothing")
     p.add_argument(
         "--workers",
@@ -147,9 +155,58 @@ def push(rows: list[Row], client: PmsClient | None, args: argparse.Namespace, re
     )
 
 
+def push_cri_cra(client: PmsClient | None, args: argparse.Namespace, report: dict[str, Any]) -> None:
+    """Download the ANBIMA CRI/CRA file once and send it (``client`` is None on a dry run)."""
+    try:
+        data = cri_cra.download()
+        if data is None:
+            log.error("CRI/CRA: not published (the export always carries the last 5 business days)")
+            report["errors"]["cri_cra"] = "not published"
+            return
+        rows = cri_cra.parse(data)
+        if args.dates:
+            wanted = {date.isoformat() for date in args.dates}
+            rows = [row for row in rows if row["data_referencia"] in wanted]
+        if client is None:
+            titles = {row["codigo"]: row["tipo"] for row in rows}
+            tipos = {tipo: list(titles.values()).count(tipo) for tipo in ("cri", "cra")}
+            report["cri_cra"] = {"rows": len(rows), "titles": len(titles), "tipos": tipos}
+            log.info("dry run: %d CRI/CRA rows, %d titles", len(rows), len(titles))
+            return
+        if not rows:
+            return
+        result = CriCraSync(client, workers=args.workers, snapshot=not args.dates).run(rows)
+    except Exception as exc:  # the debenture part is already done: report, do not crash
+        report["errors"]["cri_cra"] = str(exc)
+        log.error("CRI/CRA: %s", exc)
+        return
+    report["cri_cra"] = result.as_dict()
+    log.info(
+        "CRI/CRA: %d titles, %d found, %d created, %d updated, %d prices, %d skipped, %d failed; "
+        "debtors: %d matched, %d missed, results %s",
+        result.titles,
+        result.found,
+        len(result.created),
+        result.updated,
+        result.prices,
+        result.skipped,
+        len(result.failed),
+        result.debtors_matched,
+        len(result.debtors_missed),
+        result.debtor_results,
+    )
+
+
 def run(args: argparse.Namespace) -> int:
     dates = sorted(set(args.dates)) or candidate_dates(args.days)
-    report: dict[str, Any] = {"version": __version__, "published": [], "not_published": [], "errors": {}, "pms": None}
+    report: dict[str, Any] = {
+        "version": __version__,
+        "published": [],
+        "not_published": [],
+        "errors": {},
+        "pms": None,
+        "cri_cra": None,
+    }
     client = None if args.no_pms or args.dry_run else pms_client()  # fail on settings before downloading
 
     archive = Archive(args.archive) if args.archive else None
@@ -165,11 +222,13 @@ def run(args: argparse.Namespace) -> int:
 
     if rows and not args.no_pms:
         push(rows, client, args, report)
+    if args.cri_cra and not args.no_pms:
+        push_cri_cra(client, args, report)
 
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as out:
             json.dump(report, out, indent=2, ensure_ascii=False)
-    failed = report["errors"] or (report["pms"] or {}).get("failed")
+    failed = report["errors"] or (report["pms"] or {}).get("failed") or (report["cri_cra"] or {}).get("failed")
     return 1 if failed else 0
 
 
